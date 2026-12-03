@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -42,7 +41,6 @@
       font-size: 10px; text-align: center; cursor: pointer;
     }
     .q-btn.active { border-color: #f0a44b; background: rgba(65, 43, 18, 0.92); color: #ffdba8; }
-
     #controls-top {
       position: absolute; top: 34px; right: 6px; display: flex; flex-direction: column; gap: 4px; z-index: 6;
     }
@@ -51,8 +49,6 @@
       padding: 4px 7px; font-size: 10px; border-radius: 4px; cursor: pointer;
     }
     .mini-btn:active { background: #3b465c; }
-
-    /* Panel modal de Inventario / Almacén / Taller */
     #modal-panel {
       display: none; position: absolute; inset: 32px 8px 8px 8px;
       background: rgba(12, 15, 22, 0.96); border: 2px solid #7888a8;
@@ -75,7 +71,6 @@
     .act-btn:disabled { opacity: 0.38; cursor: not-allowed; }
     .act-btn.craft { background: #2c4c36; border-color: #67ad7c; }
     .act-btn.repair { background: #543d22; border-color: #d99341; }
-
     #controls-bottom {
       width: 100%; height: 26%; background: #10131a; border-top: 2px solid #2d3546;
       display: flex; justify-content: space-between; align-items: center; padding: 8px 14px;
@@ -107,7 +102,7 @@
       <div id="hud-top">
         <div class="badge" id="refuge-label">Refugio: Punta Norte</div>
         <div class="badge" id="phase-label">Día</div>
-        <div class="badge" id="status-label">Listo</div>
+        <div class="badge" id="status-label">Cargando 3D...</div>
       </div>
 
       <div id="controls-top">
@@ -128,29 +123,23 @@
           <strong id="panel-title">Mochila, Almacén Común y Taller</strong>
           <button class="mini-btn" id="btn-close-panel">Cerrar</button>
         </div>
-
         <div class="sec-title">1. Tu Carga en Mano (debes llegar al Refugio y depositar)</div>
         <div class="res-grid" id="hand-grid"></div>
         <div class="act-row">
           <span id="deposit-hint">Acércate al Refugio para depositar.</span>
           <button class="act-btn craft" id="btn-deposit-now">Depositar</button>
         </div>
-
         <div class="sec-title">2. Almacén Común del Refugio (base para Taller y Refuerzos)</div>
         <div class="res-grid" id="wh-grid"></div>
-
-        <div class="sec-title" id="workshop-title">3. Mesa de Taller (Día: Fabricar/Reparar | Noche: Solo Reparar)</div>
+        <div class="sec-title">3. Mesa de Taller (Día: Fabricar/Reparar | Noche: Solo Reparar)</div>
         <div id="workshop-actions"></div>
-
         <div class="sec-title">4. Refuerzos del Refugio (estructura fija)</div>
         <div id="refuge-actions"></div>
       </div>
     </div>
 
     <div id="controls-bottom">
-      <div id="stick-zone">
-        <div id="stick-knob"></div>
-      </div>
+      <div id="stick-zone"><div id="stick-knob"></div></div>
       <div id="action-buttons">
         <button class="pad-btn" id="btn-action">ACCIÓN</button>
         <button class="pad-btn" id="btn-cancel">CANCELAR</button>
@@ -158,331 +147,267 @@
     </div>
   </div>
 
-  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
   <script>
-    const viewEl = document.getElementById("view-3d");
-    const refugeLabel = document.getElementById("refuge-label");
-    const phaseLabel = document.getElementById("phase-label");
     const statusLabel = document.getElementById("status-label");
-    const modalPanel = document.getElementById("modal-panel");
+    const cdnUrls = [
+      "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js",
+      "https://unpkg.com/three@0.160.0/build/three.min.js",
+      "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"
+    ];
 
-    // Estado del juego en Paso 2
-    const state = {
-      isNight: false,
-      activeSlot: 0,
-      hand: { wood: 0, metal: 0, cable: 0 },
-      warehouse: { wood: 3, metal: 2, cable: 1 },
-      weapon: { name: "Cuchillo de cocina", dur: 8, maxDur: 8, type: "improvised" },
-      refuge: {
-        barricadeLv: 0, // 0..2
-        lightLv: 0,     // 0..2
-        towerBuilt: false
+    function loadThreeWithFallback(index = 0) {
+      if (window.THREE) {
+        startGame();
+        return;
       }
-    };
-
-    const scene = new THREE.Scene();
-    const dayFogColor = new THREE.Color(0x283244);
-    const nightFogColor = new THREE.Color(0x090c14);
-    scene.background = dayFogColor.clone();
-    scene.fog = new THREE.Fog(dayFogColor.getHex(), 16, 50);
-
-    const camera = new THREE.PerspectiveCamera(50, viewEl.clientWidth / viewEl.clientHeight, 0.1, 100);
-    const camOffset = new THREE.Vector3(0, 12, 11);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "low-power" });
-    const ps1Scale = 0.45;
-    function resizeRenderer() {
-      const w = viewEl.clientWidth;
-      const h = viewEl.clientHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(Math.max(1, Math.floor(w * ps1Scale)), Math.max(1, Math.floor(h * ps1Scale)), false);
-      renderer.domElement.className = "ps1";
-      renderer.domElement.style.width = "100%";
-      renderer.domElement.style.height = "100%";
+      if (index >= cdnUrls.length) {
+        statusLabel.textContent = "Error: sin red o visor bloqueó script";
+        return;
+      }
+      const s = document.createElement("script");
+      s.src = cdnUrls[index];
+      s.onload = () => startGame();
+      s.onerror = () => loadThreeWithFallback(index + 1);
+      document.head.appendChild(s);
     }
-    viewEl.appendChild(renderer.domElement);
-    resizeRenderer();
-    window.addEventListener("resize", resizeRenderer);
 
-    const ambientLight = new THREE.AmbientLight(0x9fb0cc, 1.1);
-    scene.add(ambientLight);
-    const dirLight = new THREE.DirectionalLight(0xfff2d6, 1.3);
-    dirLight.position.set(10, 18, 8);
-    scene.add(dirLight);
+    function startGame() {
+      const viewEl = document.getElementById("view-3d");
+      const refugeLabel = document.getElementById("refuge-label");
+      const phaseLabel = document.getElementById("phase-label");
+      const modalPanel = document.getElementById("modal-panel");
 
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(56, 56),
-      new THREE.MeshLambertMaterial({ color: 0x2c332d })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    scene.add(ground);
+      const state = {
+        isNight: false,
+        activeSlot: 0,
+        hand: { wood: 0, metal: 0, cable: 0 },
+        warehouse: { wood: 3, metal: 2, cable: 1 },
+        weapon: { name: "Cuchillo de cocina", dur: 8, maxDur: 8, type: "improvised" },
+        refuge: { barricadeLv: 0, lightLv: 0, towerBuilt: false }
+      };
 
-    const roadMat = new THREE.MeshLambertMaterial({ color: 0x3b404c });
-    const roadNS = new THREE.Mesh(new THREE.BoxGeometry(6, 0.06, 48), roadMat);
-    roadNS.position.y = 0.03;
-    const roadEW = new THREE.Mesh(new THREE.BoxGeometry(48, 0.06, 6), roadMat);
-    roadEW.position.y = 0.03;
-    scene.add(roadNS, roadEW);
+      const scene = new THREE.Scene();
+      const dayFogColor = new THREE.Color(0x283244);
+      const nightFogColor = new THREE.Color(0x090c14);
+      scene.background = dayFogColor.clone();
+      scene.fog = new THREE.Fog(dayFogColor.getHex(), 16, 50);
 
-    // Muros translúcidos al obstruir
-    const obstructibles = [];
-    const wallMatBase = new THREE.MeshLambertMaterial({ color: 0x565e70, transparent: true, opacity: 1.0 });
-    const quadrantCenters = [[-11, -11], [11, -11], [-11, 11], [11, 11]];
-    quadrantCenters.forEach(([qx, qz]) => {
-      const b1 = new THREE.Mesh(new THREE.BoxGeometry(7, 4.5, 6), wallMatBase.clone());
-      b1.position.set(qx, 2.25, qz);
-      const b2 = new THREE.Mesh(new THREE.BoxGeometry(5, 3.2, 5), wallMatBase.clone());
-      b2.position.set(qx * 0.72, 1.6, qz * 1.15);
-      scene.add(b1, b2);
-      obstructibles.push(b1, b2);
-    });
+      const camera = new THREE.PerspectiveCamera(50, Math.max(1, viewEl.clientWidth) / Math.max(1, viewEl.clientHeight), 0.1, 100);
+      const camOffset = new THREE.Vector3(0, 12, 11);
 
-    // Refugio en una de las 4 puntas + visuales de luz interior y torre
-    const tips = [
-      { name: "Punta Norte", x: 0, z: -18 },
-      { name: "Punta Sur", x: 0, z: 18 },
-      { name: "Punta Este", x: 18, z: 0 },
-      { name: "Punta Oeste", x: -18, z: 0 }
-    ];
-    const refugeGroup = new THREE.Group();
-    const refugeBody = new THREE.Mesh(
-      new THREE.BoxGeometry(5.6, 3.2, 5.6),
-      new THREE.MeshLambertMaterial({ color: 0x6e533b })
-    );
-    refugeBody.position.y = 1.6;
-    const refugeRoof = new THREE.Mesh(
-      new THREE.ConeGeometry(4.4, 1.8, 4),
-      new THREE.MeshLambertMaterial({ color: 0x8c3b2b })
-    );
-    refugeRoof.position.y = 4.1;
-    refugeRoof.rotation.y = Math.PI / 4;
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "low-power" });
+      } catch (err) {
+        statusLabel.textContent = "Sin WebGL en este visor";
+        return;
+      }
 
-    const towerMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.8, 2.4, 1.8),
-      new THREE.MeshLambertMaterial({ color: 0xc28b4c })
-    );
-    towerMesh.position.set(1.8, 4.4, -1.8);
-    towerMesh.visible = false;
+      const ps1Scale = 0.45;
+      function resizeRenderer() {
+        const w = Math.max(1, viewEl.clientWidth);
+        const h = Math.max(1, viewEl.clientHeight);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(Math.max(1, Math.floor(w * ps1Scale)), Math.max(1, Math.floor(h * ps1Scale)), false);
+        renderer.domElement.className = "ps1";
+        renderer.domElement.style.width = "100%";
+        renderer.domElement.style.height = "100%";
+      }
+      viewEl.appendChild(renderer.domElement);
+      resizeRenderer();
+      window.addEventListener("resize", resizeRenderer);
 
-    const refugeLight = new THREE.PointLight(0xffcf70, 0, 14);
-    refugeLight.position.set(0, 2.5, 0);
+      const ambientLight = new THREE.AmbientLight(0x9fb0cc, 1.1);
+      scene.add(ambientLight);
+      const dirLight = new THREE.DirectionalLight(0xfff2d6, 1.3);
+      dirLight.position.set(10, 18, 8);
+      scene.add(dirLight);
 
-    refugeGroup.add(refugeBody, refugeRoof, towerMesh, refugeLight);
-    scene.add(refugeGroup);
-
-    let currentTipIndex = 0;
-    function setRefugeTip(index) {
-      currentTipIndex = ((index % tips.length) + tips.length) % tips.length;
-      const tip = tips[currentTipIndex];
-      refugeGroup.position.set(tip.x, 0, tip.z);
-      refugeLabel.textContent = "Refugio: " + tip.name;
-    }
-    setRefugeTip(Math.floor(Math.random() * tips.length));
-
-    // Nodos recolectables (Madera, Metal, Cable) en la cruz
-    const resourceColors = { wood: 0xb57c3e, metal: 0x9aa8bd, cable: 0xe05a47 };
-    const resourceNames = { wood: "Madera", metal: "Metal", cable: "Cable" };
-    const spawnSpots = [
-      { type: "wood", x: -8, z: 0 },
-      { type: "wood", x: 8, z: 0 },
-      { type: "metal", x: 0, z: -9 },
-      { type: "metal", x: 9, z: -8 },
-      { type: "cable", x: 0, z: 9 },
-      { type: "cable", x: -9, z: 8 }
-    ];
-    const pickupNodes = spawnSpots.map((sp) => {
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(1.0, 1.0, 1.0),
-        new THREE.MeshLambertMaterial({ color: resourceColors[sp.type] })
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(56, 56),
+        new THREE.MeshLambertMaterial({ color: 0x2c332d })
       );
-      mesh.position.set(sp.x, 0.5, sp.z);
-      scene.add(mesh);
-      return { type: sp.type, mesh, active: true, respawnTimer: 0 };
-    });
+      ground.rotation.x = -Math.PI / 2;
+      scene.add(ground);
 
-    // Jugador + silueta
-    const playerGroup = new THREE.Group();
-    const playerMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.1, 2.0, 1.1),
-      new THREE.MeshLambertMaterial({ color: 0x4da6ff })
-    );
-    playerMesh.position.y = 1.0;
-    const faceMarker = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 0.35, 0.3),
-      new THREE.MeshLambertMaterial({ color: 0xffe066 })
-    );
-    faceMarker.position.set(0, 1.35, 0.55);
-    const silhouetteMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.25, 2.1, 1.25),
-      new THREE.MeshBasicMaterial({ color: 0x7df9ff, wireframe: true, depthTest: false })
-    );
-    silhouetteMesh.position.y = 1.05;
-    silhouetteMesh.visible = false;
-    playerGroup.add(playerMesh, faceMarker, silhouetteMesh);
-    playerGroup.position.set(0, 0, 4);
-    scene.add(playerGroup);
+      const roadMat = new THREE.MeshLambertMaterial({ color: 0x3b404c });
+      const roadNS = new THREE.Mesh(new THREE.BoxGeometry(6, 0.06, 48), roadMat);
+      roadNS.position.y = 0.03;
+      const roadEW = new THREE.Mesh(new THREE.BoxGeometry(48, 0.06, 6), roadMat);
+      roadEW.position.y = 0.03;
+      scene.add(roadNS, roadEW);
 
-    function isNearRefuge() {
-      const dx = playerGroup.position.x - refugeGroup.position.x;
-      const dz = playerGroup.position.z - refugeGroup.position.z;
-      return Math.hypot(dx, dz) < 5.5;
-    }
-
-    function hasResources(pool, cost) {
-      return (pool.wood || 0) >= (cost.wood || 0) &&
-             (pool.metal || 0) >= (cost.metal || 0) &&
-             (pool.cable || 0) >= (cost.cable || 0);
-    }
-
-    function spendResources(pool, cost) {
-      pool.wood -= (cost.wood || 0);
-      pool.metal -= (cost.metal || 0);
-      pool.cable -= (cost.cable || 0);
-    }
-
-    function handTotal() {
-      return state.hand.wood + state.hand.metal + state.hand.cable;
-    }
-
-    function depositHandToWarehouse() {
-      if (!isNearRefuge()) {
-        statusLabel.textContent = "Ve al Refugio para depositar";
-        return false;
-      }
-      if (handTotal() === 0) {
-        statusLabel.textContent = "Sin carga en mano";
-        return false;
-      }
-      state.warehouse.wood += state.hand.wood;
-      state.warehouse.metal += state.hand.metal;
-      state.warehouse.cable += state.hand.cable;
-      state.hand.wood = 0;
-      state.hand.metal = 0;
-      state.hand.cable = 0;
-      statusLabel.textContent = "Depositado en Almacén Común";
-      refreshUI();
-      return true;
-    }
-
-    function craftWeapon(name, maxDur, cost) {
-      if (state.isNight) {
-        statusLabel.textContent = "De noche solo se puede reparar";
-        return;
-      }
-      if (!hasResources(state.warehouse, cost)) {
-        statusLabel.textContent = "Faltan recursos en el Almacén";
-        return;
-      }
-      spendResources(state.warehouse, cost);
-      state.weapon = { name, dur: maxDur, maxDur, type: "crafted" };
-      state.activeSlot = 1;
-      statusLabel.textContent = "Fabricada: " + name;
-      refreshUI();
-    }
-
-    function repairWeapon() {
-      if (state.weapon.dur >= state.weapon.maxDur) {
-        statusLabel.textContent = "El arma ya está intacta";
-        return;
-      }
-      const cost = { wood: 2, metal: 1, cable: 0 };
-      if (!hasResources(state.warehouse, cost)) {
-        statusLabel.textContent = "Sin recursos en Almacén para reparar";
-        return;
-      }
-      spendResources(state.warehouse, cost);
-      state.weapon.dur = state.weapon.maxDur;
-      statusLabel.textContent = "Arma reparada en Taller";
-      refreshUI();
-    }
-
-    function buildBarricade() {
-      if (state.refuge.barricadeLv >= 2) return;
-      const cost = state.refuge.barricadeLv === 0 ? { wood: 3, metal: 2, cable: 0 } : { wood: 4, metal: 4, cable: 0 };
-      if (!hasResources(state.warehouse, cost)) {
-        statusLabel.textContent = "Faltan recursos para puertas/ventanas";
-        return;
-      }
-      spendResources(state.warehouse, cost);
-      state.refuge.barricadeLv += 1;
-      statusLabel.textContent = "Puertas/ventanas Nv." + state.refuge.barricadeLv;
-      refreshUI();
-    }
-
-    function buildLight() {
-      if (state.refuge.lightLv >= 2) return;
-      const cost = state.refuge.lightLv === 0 ? { wood: 0, metal: 2, cable: 2 } : { wood: 0, metal: 3, cable: 3 };
-      if (!hasResources(state.warehouse, cost)) {
-        statusLabel.textContent = "Faltan recursos para luz interior";
-        return;
-      }
-      spendResources(state.warehouse, cost);
-      state.refuge.lightLv += 1;
-      refugeLight.intensity = state.refuge.lightLv * 1.8;
-      statusLabel.textContent = "Luz interior Nv." + state.refuge.lightLv;
-      refreshUI();
-    }
-
-    function buildTower() {
-      if (state.refuge.towerBuilt) return;
-      const cost = { wood: 5, metal: 0, cable: 0 };
-      if (!hasResources(state.warehouse, cost)) {
-        statusLabel.textContent = "Falta Madera en Almacén para torre";
-        return;
-      }
-      spendResources(state.warehouse, cost);
-      state.refuge.towerBuilt = true;
-      towerMesh.visible = true;
-      statusLabel.textContent = "Torre de vigilancia lista";
-      refreshUI();
-    }
-
-    function refreshUI() {
-      phaseLabel.textContent = state.isNight ? "Noche (Solo Reparar)" : "Día (Taller Activo)";
-      document.getElementById("slot-1").textContent = `${state.weapon.name.split(" ")[0]} (${state.weapon.dur}/${state.weapon.maxDur})`;
-      document.getElementById("slot-2").textContent = `Carga: ${handTotal()}`;
-      document.getElementById("slot-3").textContent = `Alm: ${state.warehouse.wood}M/${state.warehouse.metal}Mt/${state.warehouse.cable}C`;
-
-      ["slot-0", "slot-1", "slot-2", "slot-3"].forEach((id, idx) => {
-        document.getElementById(id).classList.toggle("active", state.activeSlot === idx);
+      const obstructibles = [];
+      const wallMatBase = new THREE.MeshLambertMaterial({ color: 0x565e70, transparent: true, opacity: 1.0 });
+      [[-11, -11], [11, -11], [-11, 11], [11, 11]].forEach(([qx, qz]) => {
+        const b1 = new THREE.Mesh(new THREE.BoxGeometry(7, 4.5, 6), wallMatBase.clone());
+        b1.position.set(qx, 2.25, qz);
+        const b2 = new THREE.Mesh(new THREE.BoxGeometry(5, 3.2, 5), wallMatBase.clone());
+        b2.position.set(qx * 0.72, 1.6, qz * 1.15);
+        scene.add(b1, b2);
+        obstructibles.push(b1, b2);
       });
 
-      const renderGrid = (elId, pool) => {
-        document.getElementById(elId).innerHTML = `
-          <div class="res-box">Madera: <strong>${pool.wood}</strong></div>
-          <div class="res-box">Metal: <strong>${pool.metal}</strong></div>
-          <div class="res-box">Cable: <strong>${pool.cable}</strong></div>
-        `;
-      };
-      renderGrid("hand-grid", state.hand);
-      renderGrid("wh-grid", state.warehouse);
+      const tips = [
+        { name: "Punta Norte", x: 0, z: -18 },
+        { name: "Punta Sur", x: 0, z: 18 },
+        { name: "Punta Este", x: 18, z: 0 },
+        { name: "Punta Oeste", x: -18, z: 0 }
+      ];
+      const refugeGroup = new THREE.Group();
+      const refugeBody = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.2, 5.6), new THREE.MeshLambertMaterial({ color: 0x6e533b }));
+      refugeBody.position.y = 1.6;
+      const refugeRoof = new THREE.Mesh(new THREE.ConeGeometry(4.4, 1.8, 4), new THREE.MeshLambertMaterial({ color: 0x8c3b2b }));
+      refugeRoof.position.y = 4.1;
+      refugeRoof.rotation.y = Math.PI / 4;
+      const towerMesh = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.4, 1.8), new THREE.MeshLambertMaterial({ color: 0xc28b4c }));
+      towerMesh.position.set(1.8, 4.4, -1.8);
+      towerMesh.visible = false;
+      const refugeLight = new THREE.PointLight(0xffcf70, 0, 14);
+      refugeLight.position.set(0, 2.5, 0);
+      refugeGroup.add(refugeBody, refugeRoof, towerMesh, refugeLight);
+      scene.add(refugeGroup);
 
-      const nearRef = isNearRefuge();
-      const depBtn = document.getElementById("btn-deposit-now");
-      depBtn.disabled = !(nearRef && handTotal() > 0);
-      document.getElementById("deposit-hint").textContent = nearRef
-        ? (handTotal() > 0 ? "Listo para depositar en el Almacén Común." : "No llevas material en mano.")
-        : "Ve hasta el Refugio para depositar tu carga.";
+      let currentTipIndex = 0;
+      function setRefugeTip(index) {
+        currentTipIndex = ((index % tips.length) + tips.length) % tips.length;
+        const tip = tips[currentTipIndex];
+        refugeGroup.position.set(tip.x, 0, tip.z);
+        refugeLabel.textContent = "Refugio: " + tip.name;
+      }
+      setRefugeTip(Math.floor(Math.random() * tips.length));
 
-      const repCost = { wood: 2, metal: 1, cable: 0 };
-      const canRepair = hasResources(state.warehouse, repCost) && state.weapon.dur < state.weapon.maxDur;
-      const spearCost = { wood: 3, metal: 2, cable: 0 };
-      const bowCost = { wood: 4, metal: 0, cable: 2 };
+      const resourceColors = { wood: 0xb57c3e, metal: 0x9aa8bd, cable: 0xe05a47 };
+      const resourceNames = { wood: "Madera", metal: "Metal", cable: "Cable" };
+      const spawnSpots = [
+        { type: "wood", x: -8, z: 0 }, { type: "wood", x: 8, z: 0 },
+        { type: "metal", x: 0, z: -9 }, { type: "metal", x: 9, z: -8 },
+        { type: "cable", x: 0, z: 9 }, { type: "cable", x: -9, z: 8 }
+      ];
+      const pickupNodes = spawnSpots.map((sp) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 1.0), new THREE.MeshLambertMaterial({ color: resourceColors[sp.type] }));
+        mesh.position.set(sp.x, 0.5, sp.z);
+        scene.add(mesh);
+        return { type: sp.type, mesh, active: true, respawnTimer: 0 };
+      });
 
-      document.getElementById("workshop-actions").innerHTML = `
-        <div class="act-row">
-          <span>Reparar arma actual (2Mad, 1Met)</span>
-          <button class="act-btn repair" id="act-repair" ${canRepair ? "" : "disabled"}>Reparar</button>
-        </div>
-        <div class="act-row">
-          <span>Fabricar Lanza (3Mad, 2Met) ${state.isNight ? "[Bloqueado Noche]" : ""}</span>
-          <button class="act-btn craft" id="act-spear" ${(!state.isNight && hasResources(state.warehouse, spearCost)) ? "" : "disabled"}>Fabricar</button>
-        </div>
-        <div class="act-row">
-          <span>Fabricar Arco (4Mad, 2Cab) ${state.isNight ? "[Bloqueado Noche]" : ""}</span>
-          <button class="act-btn craft" id="act-bow" ${(!state.isNight && hasResources(state.warehouse, bowCost)) ? "" : "disabled"}>Fabricar</button>
-        </div>
-      `;
+      const playerGroup = new THREE.Group();
+      const playerMesh = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.0, 1.1), new THREE.MeshLambertMaterial({ color: 0x4da6ff }));
+      playerMesh.position.y = 1.0;
+      const faceMarker = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.3), new THREE.MeshLambertMaterial({ color: 0xffe066 }));
+      faceMarker.position.set(0, 1.35, 0.55);
+      const silhouetteMesh = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.1, 1.25), new THREE.MeshBasicMaterial({ color: 0x7df9ff, wireframe: true, depthTest: false }));
+      silhouetteMesh.position.y = 1.05;
+      silhouetteMesh.visible = false;
+      playerGroup.add(playerMesh, faceMarker, silhouetteMesh);
+      playerGroup.position.set(0, 0, 4);
+      scene.add(playerGroup);
 
-      doc
+      function isNearRefuge() {
+        return Math.hypot(playerGroup.position.x - refugeGroup.position.x, playerGroup.position.z - refugeGroup.position.z) < 5.5;
+      }
+      function hasResources(pool, cost) {
+        return (pool.wood || 0) >= (cost.wood || 0) && (pool.metal || 0) >= (cost.metal || 0) && (pool.cable || 0) >= (cost.cable || 0);
+      }
+      function spendResources(pool, cost) {
+        pool.wood -= (cost.wood || 0); pool.metal -= (cost.metal || 0); pool.cable -= (cost.cable || 0);
+      }
+      function handTotal() {
+        return state.hand.wood + state.hand.metal + state.hand.cable;
+      }
+
+      function depositHandToWarehouse() {
+        if (!isNearRefuge()) { statusLabel.textContent = "Ve al Refugio para depositar"; return false; }
+        if (handTotal() === 0) { statusLabel.textContent = "Sin carga en mano"; return false; }
+        state.warehouse.wood += state.hand.wood;
+        state.warehouse.metal += state.hand.metal;
+        state.warehouse.cable += state.hand.cable;
+        state.hand.wood = 0; state.hand.metal = 0; state.hand.cable = 0;
+        statusLabel.textContent = "Depositado en Almacén Común";
+        refreshUI();
+        return true;
+      }
+
+      function craftWeapon(name, maxDur, cost) {
+        if (state.isNight) { statusLabel.textContent = "De noche solo se puede reparar"; return; }
+        if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Faltan recursos en el Almacén"; return; }
+        spendResources(state.warehouse, cost);
+        state.weapon = { name, dur: maxDur, maxDur, type: "crafted" };
+        state.activeSlot = 1;
+        statusLabel.textContent = "Fabricada: " + name;
+        refreshUI();
+      }
+
+      function repairWeapon() {
+        if (state.weapon.dur >= state.weapon.maxDur) { statusLabel.textContent = "El arma ya está intacta"; return; }
+        const cost = { wood: 2, metal: 1, cable: 0 };
+        if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Sin recursos en Almacén"; return; }
+        spendResources(state.warehouse, cost);
+        state.weapon.dur = state.weapon.maxDur;
+        statusLabel.textContent = "Arma reparada en Taller";
+        refreshUI();
+      }
+
+      function buildBarricade() {
+        if (state.refuge.barricadeLv >= 2) return;
+        const cost = state.refuge.barricadeLv === 0 ? { wood: 3, metal: 2, cable: 0 } : { wood: 4, metal: 4, cable: 0 };
+        if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Faltan recursos para puertas/ventanas"; return; }
+        spendResources(state.warehouse, cost);
+        state.refuge.barricadeLv += 1;
+        statusLabel.textContent = "Puertas/ventanas Nv." + state.refuge.barricadeLv;
+        refreshUI();
+      }
+
+      function buildLight() {
+        if (state.refuge.lightLv >= 2) return;
+        const cost = state.refuge.lightLv === 0 ? { wood: 0, metal: 2, cable: 2 } : { wood: 0, metal: 3, cable: 3 };
+        if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Faltan recursos para luz interior"; return; }
+        spendResources(state.warehouse, cost);
+        state.refuge.lightLv += 1;
+        refugeLight.intensity = state.refuge.lightLv * 1.8;
+        statusLabel.textContent = "Luz interior Nv." + state.refuge.lightLv;
+        refreshUI();
+      }
+
+      function buildTower() {
+        if (state.refuge.towerBuilt) return;
+        const cost = { wood: 5, metal: 0, cable: 0 };
+        if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Falta Madera en Almacén"; return; }
+        spendResources(state.warehouse, cost);
+        state.refuge.towerBuilt = true;
+        towerMesh.visible = true;
+        statusLabel.textContent = "Torre de vigilancia lista";
+        refreshUI();
+      }
+
+      function refreshUI() {
+        phaseLabel.textContent = state.isNight ? "Noche (Solo Reparar)" : "Día (Taller Activo)";
+        document.getElementById("slot-1").textContent = `${state.weapon.name.split(" ")[0]} (${state.weapon.dur}/${state.weapon.maxDur})`;
+        document.getElementById("slot-2").textContent = `Carga: ${handTotal()}`;
+        document.getElementById("slot-3").textContent = `Alm: ${state.warehouse.wood}M/${state.warehouse.metal}Mt/${state.warehouse.cable}C`;
+        ["slot-0", "slot-1", "slot-2", "slot-3"].forEach((id, idx) => {
+          document.getElementById(id).classList.toggle("active", state.activeSlot === idx);
+        });
+        const renderGrid = (elId, pool) => {
+          document.getElementById(elId).innerHTML = `
+            <div class="res-box">Madera: <strong>${pool.wood}</strong></div>
+            <div class="res-box">Metal: <strong>${pool.metal}</strong></div>
+            <div class="res-box">Cable: <strong>${pool.cable}</strong></div>
+          `;
+        };
+        renderGrid("hand-grid", state.hand);
+        renderGrid("wh-grid", state.warehouse);
+        const nearRef = isNearRefuge();
+        const depBtn = document.getElementById("btn-deposit-now");
+        depBtn.disabled = !(nearRef && handTotal() > 0);
+        document.getElementById("deposit-hint").textContent = nearRef
+          ? (handTotal() > 0 ? "Listo para depositar en el Almacén Común." : "No llevas material en mano.")
+          : "Ve hasta el Refugio para depositar tu carga.";
+        const repCost = { wood: 2, metal: 1, cable: 0 };
+        const canRepair = hasResources(state.warehouse, repCost) && state.weapon.dur < state.weapon.maxDur;
+        const spearCost = { wood: 3, metal: 2, cable: 0 };
+        const bowCost = { wood: 4, metal: 0, cable: 2 };
+        document.getElementById("workshop-actions").innerHTML = `
+          <div class="act-row"><span>Reparar arma actual (2Mad, 1Met)</span><button class="act-btn repair" id="act-repair" ${canRepair ? "" : "disabled"}>Reparar</button></div>
+          <div class="act-row"><span>Fabricar Lanza (3Mad, 2Met) ${state.isNight ? "[Bloqueado Noche]" : ""}</span><button class="act-btn craft" id="act-spear" ${(!state.isNight && hasResources(state.warehouse, spearCost)) ? "" : "disabled"}>Fabricar</but
