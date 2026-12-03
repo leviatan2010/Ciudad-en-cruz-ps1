@@ -102,7 +102,7 @@
       <div id="hud-top">
         <div class="badge" id="refuge-label">Refugio: Punta Norte</div>
         <div class="badge" id="phase-label">Día</div>
-        <div class="badge" id="status-label">Cargando 3D...</div>
+        <div class="badge" id="status-label">Listo</div>
       </div>
 
       <div id="controls-top">
@@ -113,29 +113,31 @@
 
       <div id="quick-slot-bar">
         <button class="q-btn active" id="slot-0">Manos Libres</button>
-        <button class="q-btn" id="slot-1">Arma: Cuchillo (8/8)</button>
+        <button class="q-btn" id="slot-1">Cuchillo (8/8)</button>
         <button class="q-btn" id="slot-2">Carga: 0</button>
         <button class="q-btn" id="slot-3">Almacén</button>
       </div>
 
       <div id="modal-panel">
         <div class="panel-header">
-          <strong id="panel-title">Mochila, Almacén Común y Taller</strong>
+          <strong>Mochila, Almacén Común y Taller</strong>
           <button class="mini-btn" id="btn-close-panel">Cerrar</button>
         </div>
-        <div class="sec-title">1. Tu Carga en Mano (debes llegar al Refugio y depositar)</div>
+        <div class="sec-title">1. Tu Carga en Mano (deposita en el Refugio)</div>
         <div class="res-grid" id="hand-grid"></div>
         <div class="act-row">
           <span id="deposit-hint">Acércate al Refugio para depositar.</span>
           <button class="act-btn craft" id="btn-deposit-now">Depositar</button>
         </div>
-        <div class="sec-title">2. Almacén Común del Refugio (base para Taller y Refuerzos)</div>
+        <div class="sec-title">2. Almacén Común del Refugio</div>
         <div class="res-grid" id="wh-grid"></div>
         <div class="sec-title">3. Mesa de Taller (Día: Fabricar/Reparar | Noche: Solo Reparar)</div>
         <div id="workshop-actions"></div>
-        <div class="sec-title">4. Refuerzos del Refugio (estructura fija)</div>
+        <div class="sec-title">4. Refuerzos del Refugio</div>
         <div id="refuge-actions"></div>
       </div>
+
+      <canvas id="ps1-canvas" class="ps1"></canvas>
     </div>
 
     <div id="controls-bottom">
@@ -148,266 +150,251 @@
   </div>
 
   <script>
+    const viewEl = document.getElementById("view-3d");
+    const canvas = document.getElementById("ps1-canvas");
+    const ctx = canvas.getContext("2d");
+    const refugeLabel = document.getElementById("refuge-label");
+    const phaseLabel = document.getElementById("phase-label");
     const statusLabel = document.getElementById("status-label");
-    const cdnUrls = [
-      "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js",
-      "https://unpkg.com/three@0.160.0/build/three.min.js",
-      "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"
+    const modalPanel = document.getElementById("modal-panel");
+
+    const state = {
+      isNight: false,
+      activeSlot: 0,
+      hand: { wood: 0, metal: 0, cable: 0 },
+      warehouse: { wood: 3, metal: 2, cable: 1 },
+      weapon: { name: "Cuchillo de cocina", dur: 8, maxDur: 8 },
+      refuge: { barricadeLv: 0, lightLv: 0, towerBuilt: false }
+    };
+
+    const tips = [
+      { name: "Punta Norte", x: 0, z: -18 },
+      { name: "Punta Sur", x: 0, z: 18 },
+      { name: "Punta Este", x: 18, z: 0 },
+      { name: "Punta Oeste", x: -18, z: 0 }
+    ];
+    let currentTipIndex = Math.floor(Math.random() * tips.length);
+    let refugePos = { ...tips[currentTipIndex] };
+
+    function setRefugeTip(index) {
+      currentTipIndex = ((index % tips.length) + tips.length) % tips.length;
+      refugePos = { ...tips[currentTipIndex] };
+      refugeLabel.textContent = "Refugio: " + refugePos.name;
+    }
+    setRefugeTip(currentTipIndex);
+
+    const buildings = [
+      { x: -11, z: -11, w: 6.5, h: 4.2, d: 5.5, color: [86, 94, 112] },
+      { x: -8.5, z: -13.5, w: 4.5, h: 3.0, d: 4.5, color: [72, 80, 96] },
+      { x: 11, z: -11, w: 6.5, h: 4.2, d: 5.5, color: [86, 94, 112] },
+      { x: 8.5, z: -13.5, w: 4.5, h: 3.0, d: 4.5, color: [72, 80, 96] },
+      { x: -11, z: 11, w: 6.5, h: 4.2, d: 5.5, color: [86, 94, 112] },
+      { x: -8.5, z: 13.5, w: 4.5, h: 3.0, d: 4.5, color: [72, 80, 96] },
+      { x: 11, z: 11, w: 6.5, h: 4.2, d: 5.5, color: [86, 94, 112] },
+      { x: 8.5, z: 13.5, w: 4.5, h: 3.0, d: 4.5, color: [72, 80, 96] }
     ];
 
-    function loadThreeWithFallback(index = 0) {
-      if (window.THREE) {
-        startGame();
-        return;
-      }
-      if (index >= cdnUrls.length) {
-        statusLabel.textContent = "Error: sin red o visor bloqueó script";
-        return;
-      }
-      const s = document.createElement("script");
-      s.src = cdnUrls[index];
-      s.onload = () => startGame();
-      s.onerror = () => loadThreeWithFallback(index + 1);
-      document.head.appendChild(s);
+    const resourceColors = { wood: "#b57c3e", metal: "#9aa8bd", cable: "#e05a47" };
+    const resourceNames = { wood: "Madera", metal: "Metal", cable: "Cable" };
+    const pickupNodes = [
+      { type: "wood", x: -8, z: 0, active: true, timer: 0 },
+      { type: "wood", x: 8, z: 0, active: true, timer: 0 },
+      { type: "metal", x: 0, z: -9, active: true, timer: 0 },
+      { type: "metal", x: 9, z: -7, active: true, timer: 0 },
+      { type: "cable", x: 0, z: 9, active: true, timer: 0 },
+      { type: "cable", x: -9, z: 7, active: true, timer: 0 }
+    ];
+
+    const player = { x: 0, z: 4, rot: 0 };
+
+    function resizeCanvas() {
+      const w = Math.max(1, viewEl.clientWidth);
+      const h = Math.max(1, viewEl.clientHeight);
+      canvas.width = Math.max(160, Math.floor(w * 0.42));
+      canvas.height = Math.max(200, Math.floor(h * 0.42));
+    }
+    resizeCanvas();
+    window.addEventListener("resize", resizeCanvas);
+
+    function isNearRefuge() {
+      return Math.hypot(player.x - refugePos.x, player.z - refugePos.z) < 5.5;
+    }
+    function hasResources(pool, cost) {
+      return pool.wood >= (cost.wood || 0) && pool.metal >= (cost.metal || 0) && pool.cable >= (cost.cable || 0);
+    }
+    function spendResources(pool, cost) {
+      pool.wood -= (cost.wood || 0); pool.metal -= (cost.metal || 0); pool.cable -= (cost.cable || 0);
+    }
+    function handTotal() {
+      return state.hand.wood + state.hand.metal + state.hand.cable;
     }
 
-    function startGame() {
-      const viewEl = document.getElementById("view-3d");
-      const refugeLabel = document.getElementById("refuge-label");
-      const phaseLabel = document.getElementById("phase-label");
-      const modalPanel = document.getElementById("modal-panel");
+    function depositHandToWarehouse() {
+      if (!isNearRefuge()) { statusLabel.textContent = "Ve al Refugio para depositar"; return false; }
+      if (handTotal() === 0) { statusLabel.textContent = "Sin carga en mano"; return false; }
+      state.warehouse.wood += state.hand.wood;
+      state.warehouse.metal += state.hand.metal;
+      state.warehouse.cable += state.hand.cable;
+      state.hand.wood = 0; state.hand.metal = 0; state.hand.cable = 0;
+      statusLabel.textContent = "Depositado en Almacén";
+      refreshUI();
+      return true;
+    }
 
-      const state = {
-        isNight: false,
-        activeSlot: 0,
-        hand: { wood: 0, metal: 0, cable: 0 },
-        warehouse: { wood: 3, metal: 2, cable: 1 },
-        weapon: { name: "Cuchillo de cocina", dur: 8, maxDur: 8, type: "improvised" },
-        refuge: { barricadeLv: 0, lightLv: 0, towerBuilt: false }
+    function craftWeapon(name, maxDur, cost) {
+      if (state.isNight) { statusLabel.textContent = "De noche solo Reparar"; return; }
+      if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Faltan recursos en Almacén"; return; }
+      spendResources(state.warehouse, cost);
+      state.weapon = { name, dur: maxDur, maxDur };
+      state.activeSlot = 1;
+      statusLabel.textContent = "Fabricada: " + name;
+      refreshUI();
+    }
+
+    function repairWeapon() {
+      if (state.weapon.dur >= state.weapon.maxDur) { statusLabel.textContent = "Arma ya intacta"; return; }
+      const cost = { wood: 2, metal: 1, cable: 0 };
+      if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Sin recursos en Almacén"; return; }
+      spendResources(state.warehouse, cost);
+      state.weapon.dur = state.weapon.maxDur;
+      statusLabel.textContent = "Arma reparada";
+      refreshUI();
+    }
+
+    function buildBarricade() {
+      if (state.refuge.barricadeLv >= 2) return;
+      const cost = state.refuge.barricadeLv === 0 ? { wood: 3, metal: 2, cable: 0 } : { wood: 4, metal: 4, cable: 0 };
+      if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Faltan recursos"; return; }
+      spendResources(state.warehouse, cost);
+      state.refuge.barricadeLv += 1;
+      statusLabel.textContent = "Puertas/Ventanas Nv." + state.refuge.barricadeLv;
+      refreshUI();
+    }
+
+    function buildLight() {
+      if (state.refuge.lightLv >= 2) return;
+      const cost = state.refuge.lightLv === 0 ? { wood: 0, metal: 2, cable: 2 } : { wood: 0, metal: 3, cable: 3 };
+      if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Faltan recursos"; return; }
+      spendResources(state.warehouse, cost);
+      state.refuge.lightLv += 1;
+      statusLabel.textContent = "Luz interior Nv." + state.refuge.lightLv;
+      refreshUI();
+    }
+
+    function buildTower() {
+      if (state.refuge.towerBuilt) return;
+      const cost = { wood: 5, metal: 0, cable: 0 };
+      if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Falta Madera"; return; }
+      spendResources(state.warehouse, cost);
+      state.refuge.towerBuilt = true;
+      statusLabel.textContent = "Torre lista";
+      refreshUI();
+    }
+
+    function refreshUI() {
+      phaseLabel.textContent = state.isNight ? "Noche (Solo Reparar)" : "Día (Taller Activo)";
+      document.getElementById("slot-1").textContent = `${state.weapon.name.split(" ")[0]} (${state.weapon.dur}/${state.weapon.maxDur})`;
+      document.getElementById("slot-2").textContent = `Carga: ${handTotal()}`;
+      document.getElementById("slot-3").textContent = `Alm: ${state.warehouse.wood}M/${state.warehouse.metal}Mt/${state.warehouse.cable}C`;
+      [0, 1, 2, 3].forEach((i) => document.getElementById("slot-" + i).classList.toggle("active", state.activeSlot === i));
+
+      const renderGrid = (id, pool) => {
+        document.getElementById(id).innerHTML = `
+          <div class="res-box">Madera: <strong>${pool.wood}</strong></div>
+          <div class="res-box">Metal: <strong>${pool.metal}</strong></div>
+          <div class="res-box">Cable: <strong>${pool.cable}</strong></div>
+        `;
       };
+      renderGrid("hand-grid", state.hand);
+      renderGrid("wh-grid", state.warehouse);
 
-      const scene = new THREE.Scene();
-      const dayFogColor = new THREE.Color(0x283244);
-      const nightFogColor = new THREE.Color(0x090c14);
-      scene.background = dayFogColor.clone();
-      scene.fog = new THREE.Fog(dayFogColor.getHex(), 16, 50);
+      const nearRef = isNearRefuge();
+      document.getElementById("btn-deposit-now").disabled = !(nearRef && handTotal() > 0);
+      document.getElementById("deposit-hint").textContent = nearRef
+        ? (handTotal() > 0 ? "Listo para depositar en Almacén Común." : "Sin carga en mano.")
+        : "Ve al Refugio para depositar.";
 
-      const camera = new THREE.PerspectiveCamera(50, Math.max(1, viewEl.clientWidth) / Math.max(1, viewEl.clientHeight), 0.1, 100);
-      const camOffset = new THREE.Vector3(0, 12, 11);
+      const repCost = { wood: 2, metal: 1, cable: 0 };
+      const spearCost = { wood: 3, metal: 2, cable: 0 };
+      const bowCost = { wood: 4, metal: 0, cable: 2 };
+      document.getElementById("workshop-actions").innerHTML = `
+        <div class="act-row"><span>Reparar arma (2Mad, 1Met)</span><button class="act-btn repair" id="act-repair" ${(hasResources(state.warehouse, repCost) && state.weapon.dur < state.weapon.maxDur) ? "" : "disabled"}>Reparar</button></div>
+        <div class="act-row"><span>Fabricar Lanza (3Mad, 2Met) ${state.isNight ? "[Noche]" : ""}</span><button class="act-btn craft" id="act-spear" ${(!state.isNight && hasResources(state.warehouse, spearCost)) ? "" : "disabled"}>Fabricar</button></div>
+        <div class="act-row"><span>Fabricar Arco (4Mad, 2Cab) ${state.isNight ? "[Noche]" : ""}</span><button class="act-btn craft" id="act-bow" ${(!state.isNight && hasResources(state.warehouse, bowCost)) ? "" : "disabled"}>Fabricar</button></div>
+      `;
+      document.getElementById("refuge-actions").innerHTML = `
+        <div class="act-row"><span>Puertas/Ventanas Nv.${state.refuge.barricadeLv}/2</span><button class="act-btn" id="act-barricade" ${state.refuge.barricadeLv < 2 ? "" : "disabled"}>Reforzar</button></div>
+        <div class="act-row"><span>Luz Interior Nv.${state.refuge.lightLv}/2</span><button class="act-btn" id="act-light" ${state.refuge.lightLv < 2 ? "" : "disabled"}>Mejorar</button></div>
+        <div class="act-row"><span>Torre (${state.refuge.towerBuilt ? "Lista" : "5 Madera"})</span><button class="act-btn" id="act-tower" ${!state.refuge.towerBuilt ? "" : "disabled"}>Construir</button></div>
+      `;
 
-      let renderer;
-      try {
-        renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "low-power" });
-      } catch (err) {
-        statusLabel.textContent = "Sin WebGL en este visor";
-        return;
+      if (document.getElementById("act-repair")) document.getElementById("act-repair").onclick = repairWeapon;
+      if (document.getElementById("act-spear")) document.getElementById("act-spear").onclick = () => craftWeapon("Lanza larga", 24, spearCost);
+      if (document.getElementById("act-bow")) document.getElementById("act-bow").onclick = () => craftWeapon("Arco de caza", 20, bowCost);
+      if (document.getElementById("act-barricade")) document.getElementById("act-barricade").onclick = buildBarricade;
+      if (document.getElementById("act-light")) document.getElementById("act-light").onclick = buildLight;
+      if (document.getElementById("act-tower")) document.getElementById("act-tower").onclick = buildTower;
+    }
+
+    document.getElementById("btn-reroll-refuge").onclick = () => {
+      setRefugeTip(currentTipIndex + 1 + Math.floor(Math.random() * 3));
+      statusLabel.textContent = "Refugio en " + refugePos.name;
+      refreshUI();
+    };
+    document.getElementById("btn-toggle-night").onclick = () => {
+      state.isNight = !state.isNight;
+      statusLabel.textContent = state.isNight ? "Cayó la noche" : "Amaneció";
+      refreshUI();
+    };
+    document.getElementById("btn-open-panel").onclick = () => { modalPanel.classList.add("open"); refreshUI(); };
+    document.getElementById("btn-close-panel").onclick = () => modalPanel.classList.remove("open");
+    document.getElementById("btn-deposit-now").onclick = depositHandToWarehouse;
+
+    [0, 1, 2, 3].forEach((idx) => {
+      document.getElementById("slot-" + idx).onclick = () => {
+        state.activeSlot = idx;
+        if (idx === 2 && isNearRefuge() && handTotal() > 0) depositHandToWarehouse();
+        else if (idx === 3) { modalPanel.classList.add("open"); refreshUI(); }
+        else refreshUI();
+      };
+    });
+
+    const stickZone = document.getElementById("stick-zone");
+    const stickKnob = document.getElementById("stick-knob");
+    let stickActiveId = null;
+    let moveVec = { x: 0, y: 0 };
+    const maxRadius = 34;
+
+    function updateStick(clientX, clientY) {
+      const rect = stickZone.getBoundingClientRect();
+      let dx = clientX - (rect.left + rect.width / 2);
+      let dy = clientY - (rect.top + rect.height / 2);
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxRadius) { dx = (dx / dist) * maxRadius; dy = (dy / dist) * maxRadius; }
+      stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      moveVec.x = dx / maxRadius; moveVec.y = dy / maxRadius;
+    }
+    function resetStick() {
+      stickActiveId = null; stickKnob.style.transform = "translate(0px, 0px)";
+      moveVec.x = 0; moveVec.y = 0;
+    }
+
+    stickZone.addEventListener("pointerdown", (e) => { stickActiveId = e.pointerId; stickZone.setPointerCapture(e.pointerId); updateStick(e.clientX, e.clientY); });
+    stickZone.addEventListener("pointermove", (e) => { if (e.pointerId === stickActiveId) updateStick(e.clientX, e.clientY); });
+    stickZone.addEventListener("pointerup", (e) => { if (e.pointerId === stickActiveId) resetStick(); });
+    stickZone.addEventListener("pointercancel", (e) => { if (e.pointerId === stickActiveId) resetStick(); });
+
+    const btnAction = document.getElementById("btn-action");
+    const btnCancel = document.getElementById("btn-cancel");
+
+    btnAction.addEventListener("pointerdown", () => {
+      btnAction.classList.add("active");
+      const near = pickupNodes.find((n) => n.active && Math.hypot(n.x - player.x, n.z - player.z) < 2.6);
+      if (near) {
+        state.hand[near.type] += 1; near.active = false; near.timer = 8.0;
+        statusLabel.textContent = `+1 ${resourceNames[near.type]} en mano`; refreshUI(); return;
       }
-
-      const ps1Scale = 0.45;
-      function resizeRenderer() {
-        const w = Math.max(1, viewEl.clientWidth);
-        const h = Math.max(1, viewEl.clientHeight);
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-        renderer.setSize(Math.max(1, Math.floor(w * ps1Scale)), Math.max(1, Math.floor(h * ps1Scale)), false);
-        renderer.domElement.className = "ps1";
-        renderer.domElement.style.width = "100%";
-        renderer.domElement.style.height = "100%";
-      }
-      viewEl.appendChild(renderer.domElement);
-      resizeRenderer();
-      window.addEventListener("resize", resizeRenderer);
-
-      const ambientLight = new THREE.AmbientLight(0x9fb0cc, 1.1);
-      scene.add(ambientLight);
-      const dirLight = new THREE.DirectionalLight(0xfff2d6, 1.3);
-      dirLight.position.set(10, 18, 8);
-      scene.add(dirLight);
-
-      const ground = new THREE.Mesh(
-        new THREE.PlaneGeometry(56, 56),
-        new THREE.MeshLambertMaterial({ color: 0x2c332d })
-      );
-      ground.rotation.x = -Math.PI / 2;
-      scene.add(ground);
-
-      const roadMat = new THREE.MeshLambertMaterial({ color: 0x3b404c });
-      const roadNS = new THREE.Mesh(new THREE.BoxGeometry(6, 0.06, 48), roadMat);
-      roadNS.position.y = 0.03;
-      const roadEW = new THREE.Mesh(new THREE.BoxGeometry(48, 0.06, 6), roadMat);
-      roadEW.position.y = 0.03;
-      scene.add(roadNS, roadEW);
-
-      const obstructibles = [];
-      const wallMatBase = new THREE.MeshLambertMaterial({ color: 0x565e70, transparent: true, opacity: 1.0 });
-      [[-11, -11], [11, -11], [-11, 11], [11, 11]].forEach(([qx, qz]) => {
-        const b1 = new THREE.Mesh(new THREE.BoxGeometry(7, 4.5, 6), wallMatBase.clone());
-        b1.position.set(qx, 2.25, qz);
-        const b2 = new THREE.Mesh(new THREE.BoxGeometry(5, 3.2, 5), wallMatBase.clone());
-        b2.position.set(qx * 0.72, 1.6, qz * 1.15);
-        scene.add(b1, b2);
-        obstructibles.push(b1, b2);
-      });
-
-      const tips = [
-        { name: "Punta Norte", x: 0, z: -18 },
-        { name: "Punta Sur", x: 0, z: 18 },
-        { name: "Punta Este", x: 18, z: 0 },
-        { name: "Punta Oeste", x: -18, z: 0 }
-      ];
-      const refugeGroup = new THREE.Group();
-      const refugeBody = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.2, 5.6), new THREE.MeshLambertMaterial({ color: 0x6e533b }));
-      refugeBody.position.y = 1.6;
-      const refugeRoof = new THREE.Mesh(new THREE.ConeGeometry(4.4, 1.8, 4), new THREE.MeshLambertMaterial({ color: 0x8c3b2b }));
-      refugeRoof.position.y = 4.1;
-      refugeRoof.rotation.y = Math.PI / 4;
-      const towerMesh = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.4, 1.8), new THREE.MeshLambertMaterial({ color: 0xc28b4c }));
-      towerMesh.position.set(1.8, 4.4, -1.8);
-      towerMesh.visible = false;
-      const refugeLight = new THREE.PointLight(0xffcf70, 0, 14);
-      refugeLight.position.set(0, 2.5, 0);
-      refugeGroup.add(refugeBody, refugeRoof, towerMesh, refugeLight);
-      scene.add(refugeGroup);
-
-      let currentTipIndex = 0;
-      function setRefugeTip(index) {
-        currentTipIndex = ((index % tips.length) + tips.length) % tips.length;
-        const tip = tips[currentTipIndex];
-        refugeGroup.position.set(tip.x, 0, tip.z);
-        refugeLabel.textContent = "Refugio: " + tip.name;
-      }
-      setRefugeTip(Math.floor(Math.random() * tips.length));
-
-      const resourceColors = { wood: 0xb57c3e, metal: 0x9aa8bd, cable: 0xe05a47 };
-      const resourceNames = { wood: "Madera", metal: "Metal", cable: "Cable" };
-      const spawnSpots = [
-        { type: "wood", x: -8, z: 0 }, { type: "wood", x: 8, z: 0 },
-        { type: "metal", x: 0, z: -9 }, { type: "metal", x: 9, z: -8 },
-        { type: "cable", x: 0, z: 9 }, { type: "cable", x: -9, z: 8 }
-      ];
-      const pickupNodes = spawnSpots.map((sp) => {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 1.0), new THREE.MeshLambertMaterial({ color: resourceColors[sp.type] }));
-        mesh.position.set(sp.x, 0.5, sp.z);
-        scene.add(mesh);
-        return { type: sp.type, mesh, active: true, respawnTimer: 0 };
-      });
-
-      const playerGroup = new THREE.Group();
-      const playerMesh = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.0, 1.1), new THREE.MeshLambertMaterial({ color: 0x4da6ff }));
-      playerMesh.position.y = 1.0;
-      const faceMarker = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.3), new THREE.MeshLambertMaterial({ color: 0xffe066 }));
-      faceMarker.position.set(0, 1.35, 0.55);
-      const silhouetteMesh = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.1, 1.25), new THREE.MeshBasicMaterial({ color: 0x7df9ff, wireframe: true, depthTest: false }));
-      silhouetteMesh.position.y = 1.05;
-      silhouetteMesh.visible = false;
-      playerGroup.add(playerMesh, faceMarker, silhouetteMesh);
-      playerGroup.position.set(0, 0, 4);
-      scene.add(playerGroup);
-
-      function isNearRefuge() {
-        return Math.hypot(playerGroup.position.x - refugeGroup.position.x, playerGroup.position.z - refugeGroup.position.z) < 5.5;
-      }
-      function hasResources(pool, cost) {
-        return (pool.wood || 0) >= (cost.wood || 0) && (pool.metal || 0) >= (cost.metal || 0) && (pool.cable || 0) >= (cost.cable || 0);
-      }
-      function spendResources(pool, cost) {
-        pool.wood -= (cost.wood || 0); pool.metal -= (cost.metal || 0); pool.cable -= (cost.cable || 0);
-      }
-      function handTotal() {
-        return state.hand.wood + state.hand.metal + state.hand.cable;
-      }
-
-      function depositHandToWarehouse() {
-        if (!isNearRefuge()) { statusLabel.textContent = "Ve al Refugio para depositar"; return false; }
-        if (handTotal() === 0) { statusLabel.textContent = "Sin carga en mano"; return false; }
-        state.warehouse.wood += state.hand.wood;
-        state.warehouse.metal += state.hand.metal;
-        state.warehouse.cable += state.hand.cable;
-        state.hand.wood = 0; state.hand.metal = 0; state.hand.cable = 0;
-        statusLabel.textContent = "Depositado en Almacén Común";
-        refreshUI();
-        return true;
-      }
-
-      function craftWeapon(name, maxDur, cost) {
-        if (state.isNight) { statusLabel.textContent = "De noche solo se puede reparar"; return; }
-        if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Faltan recursos en el Almacén"; return; }
-        spendResources(state.warehouse, cost);
-        state.weapon = { name, dur: maxDur, maxDur, type: "crafted" };
-        state.activeSlot = 1;
-        statusLabel.textContent = "Fabricada: " + name;
-        refreshUI();
-      }
-
-      function repairWeapon() {
-        if (state.weapon.dur >= state.weapon.maxDur) { statusLabel.textContent = "El arma ya está intacta"; return; }
-        const cost = { wood: 2, metal: 1, cable: 0 };
-        if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Sin recursos en Almacén"; return; }
-        spendResources(state.warehouse, cost);
-        state.weapon.dur = state.weapon.maxDur;
-        statusLabel.textContent = "Arma reparada en Taller";
-        refreshUI();
-      }
-
-      function buildBarricade() {
-        if (state.refuge.barricadeLv >= 2) return;
-        const cost = state.refuge.barricadeLv === 0 ? { wood: 3, metal: 2, cable: 0 } : { wood: 4, metal: 4, cable: 0 };
-        if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Faltan recursos para puertas/ventanas"; return; }
-        spendResources(state.warehouse, cost);
-        state.refuge.barricadeLv += 1;
-        statusLabel.textContent = "Puertas/ventanas Nv." + state.refuge.barricadeLv;
-        refreshUI();
-      }
-
-      function buildLight() {
-        if (state.refuge.lightLv >= 2) return;
-        const cost = state.refuge.lightLv === 0 ? { wood: 0, metal: 2, cable: 2 } : { wood: 0, metal: 3, cable: 3 };
-        if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Faltan recursos para luz interior"; return; }
-        spendResources(state.warehouse, cost);
-        state.refuge.lightLv += 1;
-        refugeLight.intensity = state.refuge.lightLv * 1.8;
-        statusLabel.textContent = "Luz interior Nv." + state.refuge.lightLv;
-        refreshUI();
-      }
-
-      function buildTower() {
-        if (state.refuge.towerBuilt) return;
-        const cost = { wood: 5, metal: 0, cable: 0 };
-        if (!hasResources(state.warehouse, cost)) { statusLabel.textContent = "Falta Madera en Almacén"; return; }
-        spendResources(state.warehouse, cost);
-        state.refuge.towerBuilt = true;
-        towerMesh.visible = true;
-        statusLabel.textContent = "Torre de vigilancia lista";
-        refreshUI();
-      }
-
-      function refreshUI() {
-        phaseLabel.textContent = state.isNight ? "Noche (Solo Reparar)" : "Día (Taller Activo)";
-        document.getElementById("slot-1").textContent = `${state.weapon.name.split(" ")[0]} (${state.weapon.dur}/${state.weapon.maxDur})`;
-        document.getElementById("slot-2").textContent = `Carga: ${handTotal()}`;
-        document.getElementById("slot-3").textContent = `Alm: ${state.warehouse.wood}M/${state.warehouse.metal}Mt/${state.warehouse.cable}C`;
-        ["slot-0", "slot-1", "slot-2", "slot-3"].forEach((id, idx) => {
-          document.getElementById(id).classList.toggle("active", state.activeSlot === idx);
-        });
-        const renderGrid = (elId, pool) => {
-          document.getElementById(elId).innerHTML = `
-            <div class="res-box">Madera: <strong>${pool.wood}</strong></div>
-            <div class="res-box">Metal: <strong>${pool.metal}</strong></div>
-            <div class="res-box">Cable: <strong>${pool.cable}</strong></div>
-          `;
-        };
-        renderGrid("hand-grid", state.hand);
-        renderGrid("wh-grid", state.warehouse);
-        const nearRef = isNearRefuge();
-        const depBtn = document.getElementById("btn-deposit-now");
-        depBtn.disabled = !(nearRef && handTotal() > 0);
-        document.getElementById("deposit-hint").textContent = nearRef
-          ? (handTotal() > 0 ? "Listo para depositar en el Almacén Común." : "No llevas material en mano.")
-          : "Ve hasta el Refugio para depositar tu carga.";
-        const repCost = { wood: 2, metal: 1, cable: 0 };
-        const canRepair = hasResources(state.warehouse, repCost) && state.weapon.dur < state.weapon.maxDur;
-        const spearCost = { wood: 3, metal: 2, cable: 0 };
-        const bowCost = { wood: 4, metal: 0, cable: 2 };
-        document.getElementById("workshop-actions").innerHTML = `
-          <div class="act-row"><span>Reparar arma actual (2Mad, 1Met)</span><button class="act-btn repair" id="act-repair" ${canRepair ? "" : "disabled"}>Reparar</button></div>
-          <div class="act-row"><span>Fabricar Lanza (3Mad, 2Met) ${state.isNight ? "[Bloqueado Noche]" : ""}</span><button class="act-btn craft" id="act-spear" ${(!state.isNight && hasResources(state.warehouse, spearCost)) ? "" : "disabled"}>Fabricar</but
+      if (isNearRefuge() && handTotal() > 0) { depositHandToWarehouse(); return; }
+      if (state.activeSlot === 1 && state.weapon.dur > 0) {
+        state.weapon.dur -= 1;
+        if (state.weapon.dur <= 0) 
